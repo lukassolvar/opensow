@@ -371,6 +371,14 @@ impl Play {
             let (cam, world) = ours.split_at_checked(12).ok_or("snapshot too short")?;
             let f = |i: usize| f32::from_le_bytes([cam[i], cam[i + 1], cam[i + 2], cam[i + 3]]);
             self.world.restore(world)?;
+            // turrets placed during the game had scene objects past the level's own; this fresh scene has none of them, so the
+            // draw must make them again (otherwise they are invisible after the load)
+            let level_objects = self.scene.level.as_ref().map_or(0, |l| l.objects.len());
+            for s in &mut self.world.structures {
+                if s.object >= level_objects {
+                    s.object = usize::MAX;
+                }
+            }
             self.view = View { x: f(0), y: f(4), zoom: f(8) };
         }
         // the bookmarks and the Tab / H positions are the stream's input record in both kinds of save
