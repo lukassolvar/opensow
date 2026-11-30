@@ -105,7 +105,7 @@ fn sample_stats() -> [[u32; 8]; 2] {
 const FINAL_LEVEL: &str = "M22";
 /// The tutorial is level 0 (`0x41f140(0)`).
 const TUTORIAL_LEVEL: &str = "M00";
-/// Automatic save into the quick save slot every 5 minutes of game time (not in the original; `Game::autosave`).
+/// Automatic save into slot 9 (`saveui::AUTOSAVE_SLOT`) every 5 minutes of game time (not in the original; `Game::autosave`).
 const AUTOSAVE_TICKS: u64 = 5 * 60 * sim::TICKS_PER_SECOND as u64;
 
 struct Game {
@@ -132,7 +132,7 @@ struct Game {
     shift: bool,
     /// F5 pressed in a mission: the next drawn frame is grabbed and saved to slot 0 (`0x416811`, docs/saveload.md).
     quick_save: bool,
-    /// Automatic saves into the quick save slot (at the start of a mission and every `AUTOSAVE_TICKS`; not in the original). Only
+    /// Automatic saves into slot 9 (at the start of a mission and every `AUTOSAVE_TICKS`; not in the original). Only
     /// the windowed game turns it on, so headless runs and tests never write the player's saves.
     autosave: bool,
     /// The pending quick save is an automatic one: no "game saved" speech.

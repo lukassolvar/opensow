@@ -408,7 +408,8 @@ impl Game {
         let thumb = opensow_formats::save::grab_thumbnail(buf, w, h);
         let store = saveui::Store::locate(&self.assets.game);
         let auto = std::mem::take(&mut self.quick_save_auto);
-        match store.write(0, "Quick Save", &level, &snapshot, &self.skirmish_bytes(), &thumb) {
+        let (slot, title) = if auto { (saveui::AUTOSAVE_SLOT, "Autosave") } else { (0, "Quick Save") };
+        match store.write(slot, title, &level, &snapshot, &self.skirmish_bytes(), &thumb) {
             Ok(()) if auto => {}
             Ok(()) => self.sfx.say(&self.assets.game, "01-game-saved.wav"),
             Err(e) => eprintln!("quick save failed: {e}"),

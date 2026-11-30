@@ -517,7 +517,7 @@ impl Game {
                 };
                 p.update(dt, &settings, w, h);
                 // the automatic save (not in the original): on the first frame of a mission, then every AUTOSAVE_TICKS of game
-                // time, into the quick save slot; the grab happens on the next drawn frame like F5's
+                // time, into the autosave slot 9; the grab happens on the next drawn frame like F5's
                 if self.autosave && !self.quick_save && p.world.tick >= p.autosave_at && p.world.outcome.is_none() {
                     p.autosave_at = p.world.tick + crate::AUTOSAVE_TICKS;
                     self.quick_save = true;
