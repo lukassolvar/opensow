@@ -98,7 +98,7 @@ pub struct Play {
     /// The last click that selected one of our units (when, unit kind): a second one on the same kind soon after is a
     /// double click (not in the original).
     last_unit_click: Option<(std::time::Instant, i32)>,
-    /// World tick of the next automatic save to the quick save slot (not in the original; `Game::autosave`).
+    /// World tick of the next automatic save (slot 9, not in the original; `Game::autosave`).
     pub autosave_at: u64,
     /// Options page 2 "Turret range" (from [`Settings::turret_range`] each update): the placement ring is drawn.
     pub turret_range: bool,

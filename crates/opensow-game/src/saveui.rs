@@ -35,6 +35,9 @@ pub enum Mode {
     Save,
 }
 
+/// The slot the automatic save writes (not in the original); the save page cannot select it.
+pub const AUTOSAVE_SLOT: usize = 9;
+
 /// Where the savegame files live. The original uses `<install>\Savegame`; we never write into the install, so saves go to
 /// `write`, and `also` (the install's own folder) is only read.
 #[derive(Debug, Clone)]
@@ -670,7 +673,7 @@ impl SaveUi {
     /// A click on a row (`0x4448f3`): the previous row's edited text is reloaded from its files (save page), the new row gets
     /// its default text, or its screenshot is read (load page, sound 40).
     pub fn select(&mut self, row: usize) {
-        if self.selected == Some(row) {
+        if self.selected == Some(row) || (self.mode == Mode::Save && row == AUTOSAVE_SLOT) {
             return;
         }
         match self.mode {
@@ -1048,6 +1051,22 @@ mod tests {
         assert!(u.sounds.is_empty());
         assert_eq!(u.cancel(), Event::Cancel);
         assert_eq!(u.sounds, vec![39]);
+    }
+
+    #[test]
+    fn the_autosave_row_cannot_be_saved_over_but_loads() {
+        let dir = temp("autosave-row");
+        Store { write: dir.clone(), also: None, edition: Edition::Original }.write(AUTOSAVE_SLOT, "Autosave", "M01", &[], &[], &[]).unwrap();
+        let before = std::fs::read(dir.join(Store::name(AUTOSAVE_SLOT, "data"))).unwrap();
+        let mut s = ui(Mode::Save, &dir);
+        s.select(AUTOSAVE_SLOT);
+        assert_eq!(s.selected, None, "the save page does not select the autosave row");
+        assert_eq!(s.confirm(), Event::None);
+        assert_eq!(std::fs::read(dir.join(Store::name(AUTOSAVE_SLOT, "data"))).unwrap(), before, "slot 9 untouched");
+        let mut l = ui(Mode::Load, &dir);
+        assert!(l.slots[AUTOSAVE_SLOT].valid);
+        l.select(AUTOSAVE_SLOT);
+        assert!(matches!(l.confirm(), Event::Load(_)), "the load page loads it");
     }
 
     #[test]

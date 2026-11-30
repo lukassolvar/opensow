@@ -583,11 +583,10 @@ fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
     g.key(&Key::Named(NamedKey::Shift), true, w, h);
     g.key(&Key::Named(NamedKey::F5), true, w, h);
     assert_eq!(g.play.as_ref().unwrap().world.tick, 50, "back at the quick save");
-    // the automatic save goes to the same slot: not right after a load, then when its time comes (no speech, same grab)
+    // the automatic save goes to its own slot 9, never over the quick save: not right after a load, then when its time comes
+    // (no speech, same grab)
     g.autosave = true;
-    for f in std::fs::read_dir(&dir).unwrap().flatten() {
-        let _ = std::fs::remove_file(f.path());
-    }
+    let quick = std::fs::read(dir.join("savegame_048.data")).unwrap();
     g.update(0.0, w, h);
     assert!(!g.quick_save, "a loaded game is not saved over at once");
     let at = g.play.as_ref().unwrap().autosave_at;
@@ -597,7 +596,10 @@ fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
     assert!(g.quick_save && g.quick_save_auto, "due: the next frame is saved");
     g.draw(&mut buf, w, h);
     assert!(!g.quick_save && !g.quick_save_auto);
-    assert!(std::fs::read_dir(&dir).is_ok_and(|d| d.count() >= 2), "slot 0 written again");
+    assert!(dir.join("savegame_057.data").exists() && dir.join("savegame_057.info").exists(), "slot 9 written");
+    assert_eq!(std::fs::read(dir.join("savegame_048.data")).unwrap(), quick, "the quick save is left alone");
+    let store = saveui::Store::locate(&g.assets.game);
+    assert_eq!(store.slot(saveui::AUTOSAVE_SLOT, &saveui::Texts::default()).title, "Autosave");
     assert_eq!(g.play.as_ref().unwrap().autosave_at, 50 + crate::AUTOSAVE_TICKS);
     std::env::remove_var("OPENSOW_SAVE_DIR");
     let _ = std::fs::remove_dir_all(&dir);
