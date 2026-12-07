@@ -583,11 +583,10 @@ fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
     g.key(&Key::Named(NamedKey::Shift), true, w, h);
     g.key(&Key::Named(NamedKey::F5), true, w, h);
     assert_eq!(g.play.as_ref().unwrap().world.tick, 50, "back at the quick save");
-    // the automatic save goes to the same slot: not right after a load, then when its time comes (no speech, same grab)
+    // the automatic save goes to its own slot 9, never over the quick save: not right after a load, then when its time comes
+    // (no speech, same grab)
     g.autosave = true;
-    for f in std::fs::read_dir(&dir).unwrap().flatten() {
-        let _ = std::fs::remove_file(f.path());
-    }
+    let quick = std::fs::read(dir.join("savegame_048.data")).unwrap();
     g.update(0.0, w, h);
     assert!(!g.quick_save, "a loaded game is not saved over at once");
     let at = g.play.as_ref().unwrap().autosave_at;
@@ -597,8 +596,57 @@ fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
     assert!(g.quick_save && g.quick_save_auto, "due: the next frame is saved");
     g.draw(&mut buf, w, h);
     assert!(!g.quick_save && !g.quick_save_auto);
-    assert!(std::fs::read_dir(&dir).is_ok_and(|d| d.count() >= 2), "slot 0 written again");
+    assert!(dir.join("savegame_057.data").exists() && dir.join("savegame_057.info").exists(), "slot 9 written");
+    assert_eq!(std::fs::read(dir.join("savegame_048.data")).unwrap(), quick, "the quick save is left alone");
+    let store = saveui::Store::locate(&g.assets.game);
+    assert_eq!(store.slot(saveui::AUTOSAVE_SLOT, &saveui::Texts::default()).title, "Autosave");
     assert_eq!(g.play.as_ref().unwrap().autosave_at, 50 + crate::AUTOSAVE_TICKS);
+    std::env::remove_var("OPENSOW_SAVE_DIR");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn turrets_placed_before_a_quick_save_are_drawn_after_the_quick_load() {
+    // a placed turret's scene object lies past the level's own objects; the loaded game starts from a fresh scene without it
+    let Some(mut g) = game() else { return };
+    let dir = std::env::temp_dir().join(format!("opensow-quick-turret-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::env::set_var("OPENSOW_SAVE_DIR", &dir);
+    let (w, h) = (1024, 768);
+    let mut buf = vec![0u32; w * h];
+    g.start("M01");
+    g.update(0.0, w, h);
+    let placed = {
+        let wd = &mut g.play.as_mut().unwrap().world;
+        wd.turret_flags[0] = [true; 5];
+        wd.credits[0] = 10_000;
+        let own = wd.structures.iter().find(|s| s.owner == opensow_formats::level::Owner::Player).map(|s| s.cell).unwrap();
+        let cells: Vec<(i32, i32)> = (-8..8).flat_map(|dy| (-8..8).map(move |dx| (own.0 + dx, own.1 + dy))).collect();
+        let mut placed = Vec::new();
+        for c in cells {
+            if placed.len() < 2 && wd.place_turret(0, 1, c) {
+                placed.push(c);
+            }
+        }
+        assert_eq!(placed.len(), 2, "two turrets placed");
+        placed
+    };
+    g.draw(&mut buf, w, h);
+    g.key(&Key::Named(NamedKey::F5), true, w, h);
+    g.draw(&mut buf, w, h);
+    g.key(&Key::Named(NamedKey::Shift), true, w, h);
+    g.key(&Key::Named(NamedKey::F5), true, w, h);
+    g.draw(&mut buf, w, h);
+    let p = g.play.as_ref().unwrap();
+    for cell in placed {
+        let s = p.world.structures.iter().find(|s| s.cell == cell && matches!(s.kind, opensow_formats::level::ObjectKind::Turret(_))).expect("turret loaded");
+        for layer in [0, 1] {
+            assert!(
+                p.scene.placed.iter().any(|q| matches!(q.source, opensow_viewer::art::Source::Object(i) if i == s.object) && q.layer == layer),
+                "turret at {cell:?} has its layer {layer} sprite after the load"
+            );
+        }
+    }
     std::env::remove_var("OPENSOW_SAVE_DIR");
     let _ = std::fs::remove_dir_all(&dir);
 }

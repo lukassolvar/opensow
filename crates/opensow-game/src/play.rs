@@ -98,7 +98,7 @@ pub struct Play {
     /// The last click that selected one of our units (when, unit kind): a second one on the same kind soon after is a
     /// double click (not in the original).
     last_unit_click: Option<(std::time::Instant, i32)>,
-    /// World tick of the next automatic save to the quick save slot (not in the original; `Game::autosave`).
+    /// World tick of the next automatic save (slot 9, not in the original; `Game::autosave`).
     pub autosave_at: u64,
     /// Options page 2 "Turret range" (from [`Settings::turret_range`] each update): the placement ring is drawn.
     pub turret_range: bool,
@@ -371,6 +371,14 @@ impl Play {
             let (cam, world) = ours.split_at_checked(12).ok_or("snapshot too short")?;
             let f = |i: usize| f32::from_le_bytes([cam[i], cam[i + 1], cam[i + 2], cam[i + 3]]);
             self.world.restore(world)?;
+            // turrets placed during the game had scene objects past the level's own; this fresh scene has none of them, so the
+            // draw must make them again (otherwise they are invisible after the load)
+            let level_objects = self.scene.level.as_ref().map_or(0, |l| l.objects.len());
+            for s in &mut self.world.structures {
+                if s.object >= level_objects {
+                    s.object = usize::MAX;
+                }
+            }
             self.view = View { x: f(0), y: f(4), zoom: f(8) };
         }
         // the bookmarks and the Tab / H positions are the stream's input record in both kinds of save
