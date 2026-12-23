@@ -37,7 +37,7 @@ A map's ground is one of the 22 campaign missions' terrains of the base game, or
 - Saving over the file of another map warns once ("... exists: Save again to replace it"); a renamed map saves to its new file and leaves the old one.
 
 ## Maps folder
-`maps` in the per-user data folder (`launcher::data_dir()`, next to `skirmish-stars.txt`), created on the first save; `OPENSOW_MAPS_DIR` overrides it (tests, headless demos). Open folder shows it in the system's file manager (`open` / `explorer` / `xdg-open`). Players share maps by copying files.
+`maps` in the per-user data folder (`launcher::data_dir()`, next to `skirmish-stars.txt`), created on the first save; `OPENSOW_MAPS_DIR` overrides it (headless demos; tests always use a temp folder). Open folder shows it in the system's file manager (`open` / `explorer` / `xdg-open`). Players share maps by copying files.
 
 ## File format (`formats::custommap`)
 A complete level script (`Level::to_bytes`, byte-identical for every shipped `.edt` / `.net`: `tests/real_data.rs`) followed by the port's block:
