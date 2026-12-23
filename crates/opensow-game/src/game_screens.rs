@@ -409,10 +409,16 @@ impl Game {
         let store = saveui::Store::locate(&self.assets.game);
         let auto = std::mem::take(&mut self.quick_save_auto);
         let (slot, title) = if auto { (saveui::AUTOSAVE_SLOT, "Autosave") } else { (0, "Quick Save") };
-        match store.write(slot, title, &level, &snapshot, &self.skirmish_bytes(), &thumb) {
+        let skirmish = self.skirmish_bytes();
+        // nothing is written without a complete snapshot, so the slot keeps its previous save
+        match snapshot.and_then(|s| store.write(slot, title, &level, &s, &skirmish, &thumb).map_err(|e| e.to_string())) {
             Ok(()) if auto => {}
             Ok(()) => self.sfx.say(&self.assets.game, "01-game-saved.wav"),
-            Err(e) => eprintln!("quick save failed: {e}"),
+            Err(e) if auto => eprintln!("autosave failed: {e}"),
+            Err(e) => {
+                eprintln!("quick save failed: {e}");
+                self.push(Screen::SaveError(format!("Cannot save the game.\n{e}")));
+            }
         }
     }
 
@@ -453,7 +459,7 @@ impl Game {
             }
             saveui::Event::SaveFailed(msg) => {
                 leave(self);
-                self.push(Screen::Message(format!("Cannot save the game.\n{msg}")));
+                self.push(Screen::SaveError(format!("Cannot save the game.\n{msg}")));
             }
             saveui::Event::Load(saved) => {
                 self.saveui = None;
@@ -478,21 +484,20 @@ impl Game {
                         self.campaign = campaign_mission(&saved.level).is_some();
                     }
                 }
-                if !saved.snapshot.is_empty() {
-                    if let Some(p) = self.play.as_mut() {
-                        if let Err(e) = p.restore(&saved.snapshot) {
-                            eprintln!("savegame snapshot not applied ({e}); the level starts over");
-                        }
-                    }
+                if let Some(Err(e)) = self.play.as_mut().map(|p| p.restore(&saved.snapshot)) {
+                    eprintln!("savegame not loaded: {e}");
+                    self.load_failed();
                 }
             }
-            saveui::Event::LoadFailed(_) => {
-                // the exe falls back to the main menu when the state cannot be loaded
-                self.saveui = None;
-                self.act(Action::ToMain);
-                self.push(Screen::Message("The savegame cannot be loaded.".into()));
-            }
+            saveui::Event::LoadFailed(_) => self.load_failed(),
         }
+    }
+
+    /// The exe falls back to the main menu when the state cannot be loaded.
+    fn load_failed(&mut self) {
+        self.saveui = None;
+        self.act(Action::ToMain);
+        self.push(Screen::Message("The savegame cannot be loaded.".into()));
     }
 
     /// Does what the options screen asked for.

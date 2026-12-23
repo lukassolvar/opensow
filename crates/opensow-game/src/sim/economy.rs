@@ -255,23 +255,30 @@ impl World {
         }
         self.credits[side] -= price;
         self.stats[side][4] += 1; // 0x43a04e
-        let weapon = turret_weapon(tier);
-        let aim = TopAim::new(weapon, 0);
-        let max_hp = building_max_hp(24 + tier as i32);
-        let owner = if side == 0 { Owner::Player } else { Owner::Enemy };
-        self.add_structure(Structure {
+        self.add_structure(Structure::turret(tier as u8, me, cell));
+        true
+    }
+}
+
+impl Structure {
+    /// A turret as it is placed during a game (`0x439e30`): 1 hit point, healing in.
+    pub(super) fn turret(tier: u8, owner: Owner, cell: (i32, i32)) -> Structure {
+        let kind_id = 24 + i32::from(tier);
+        let weapon = turret_weapon(u32::from(tier));
+        let max_hp = building_max_hp(kind_id);
+        Structure {
             object: usize::MAX,
-            kind: ObjectKind::Turret(tier as u8),
+            kind: ObjectKind::Turret(tier),
             owner,
             cell,
             hp: 1,
             max_hp,
-            aim,
+            aim: TopAim::new(weapon, 0),
             weapon,
             target: None,
             slots: Vec::new(),
             active: 0,
-            kind_id: 24 + tier as i32,
+            kind_id,
             tally: [0; 3],
             heal: max_hp - 1,
             upgrade: 0,
@@ -281,7 +288,6 @@ impl World {
             advancer: None,
             rally: None,
             dying: None,
-        });
-        true
+        }
     }
 }

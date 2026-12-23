@@ -340,23 +340,46 @@ impl Play {
 
     /// What a savegame stores (`saveui::pack_payload`): the original's state stream of the running mission (`World::to_state`,
     /// docs/savegame.md) and OpenSOW's own snapshot (the camera as three `f32` and the world as JSON) for an exact continuation.
-    pub fn snapshot(&mut self) -> Vec<u8> {
+    pub fn snapshot(&mut self) -> Result<Vec<u8>, String> {
         let mut ours = Vec::new();
         for v in [self.view.x, self.view.y, self.view.zoom] {
             ours.extend_from_slice(&v.to_le_bytes());
         }
-        ours.extend(self.world.snapshot());
+        ours.extend(self.world.snapshot()?);
         let number = self.level.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<u32>().unwrap_or(0);
         let mut state = self.world.to_state(number, &self.progress.clone(), (self.view.x.max(0.0) as i32, self.view.y.max(0.0) as i32));
         self.input_to_record(&mut state.stocks[0]);
-        crate::saveui::pack_payload(&state.to_bytes().unwrap_or_default(), &ours)
+        let stream = state.to_bytes().ok_or("too many objects for the savegame format")?;
+        Ok(crate::saveui::pack_payload(&stream, &ours))
     }
 
     /// Continues a saved game in this freshly started play of the same level (`Play::snapshot`): our own snapshot when the save
-    /// has one, else the original's stream is applied (`World::apply_state`).
+    /// has a readable one, else the original's stream is applied (`World::apply_state`).
     pub fn restore(&mut self, data: &[u8]) -> Result<(), String> {
         let (stream, ours) = crate::saveui::unpack_payload(data).ok_or("snapshot too short")?;
-        if ours.is_empty() {
+        let camera = ours.get(..12).map(|c| {
+            let f = |i: usize| f32::from_le_bytes([c[i], c[i + 1], c[i + 2], c[i + 3]]);
+            View { x: f(0), y: f(4), zoom: f(8) }
+        });
+        let exact = camera.is_some()
+            && match self.world.restore(&ours[12..]) {
+                Ok(()) => true,
+                // e.g. the empty snapshot of a save made up to 0.4.3 while an anti-air target was held
+                Err(e) => {
+                    eprintln!("savegame snapshot not read ({e}); loading the original's state stream");
+                    false
+                }
+            };
+        if exact {
+            // turrets placed during the game had scene objects past the level's own; this fresh scene has none of them, so the
+            // draw must make them again (otherwise they are invisible after the load)
+            let level_objects = self.scene.level.as_ref().map_or(0, |l| l.objects.len());
+            for s in &mut self.world.structures {
+                if s.object >= level_objects {
+                    s.object = usize::MAX;
+                }
+            }
+        } else {
             let state = opensow_formats::save::State::parse(stream, 1).map_err(|e| e.to_string())?;
             self.world.apply_state(&state)?;
             // the tutorial script (`[0x70f2cc]`, its panel and arrow) is not in the original's stream: a save of level 0 loads as a plain
@@ -366,21 +389,14 @@ impl Play {
                 self.world.tutorial_step = None;
                 self.world.ai = true;
             }
-            self.view = View { x: state.map.scroll_x as f32, y: state.map.scroll_y as f32, zoom: self.view.zoom };
-        } else {
-            let (cam, world) = ours.split_at_checked(12).ok_or("snapshot too short")?;
-            let f = |i: usize| f32::from_le_bytes([cam[i], cam[i + 1], cam[i + 2], cam[i + 3]]);
-            self.world.restore(world)?;
-            // turrets placed during the game had scene objects past the level's own; this fresh scene has none of them, so the
-            // draw must make them again (otherwise they are invisible after the load)
-            let level_objects = self.scene.level.as_ref().map_or(0, |l| l.objects.len());
-            for s in &mut self.world.structures {
-                if s.object >= level_objects {
-                    s.object = usize::MAX;
-                }
-            }
-            self.view = View { x: f(0), y: f(4), zoom: f(8) };
         }
+        self.view = match camera {
+            Some(view) => view,
+            None => {
+                let state = opensow_formats::save::State::parse(stream, 1).map_err(|e| e.to_string())?;
+                View { x: state.map.scroll_x as f32, y: state.map.scroll_y as f32, zoom: self.view.zoom }
+            }
+        };
         // the bookmarks and the Tab / H positions are the stream's input record in both kinds of save
         if let Ok(state) = opensow_formats::save::State::parse(stream, 1) {
             if let Some(st) = state.stocks.first() {

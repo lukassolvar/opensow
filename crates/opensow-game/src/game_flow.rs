@@ -228,7 +228,9 @@ impl Game {
                 self.begin(&l)
             }
             Action::Back => {
-                if matches!(self.screen, Some(Screen::Message(_))) && self.play.is_some() && self.back.is_empty() {
+                if matches!(self.screen, Some(Screen::SaveError(_))) {
+                    self.act(Action::Resume);
+                } else if matches!(self.screen, Some(Screen::Message(_))) && self.play.is_some() && self.back.is_empty() {
                     if self.campaign {
                         // after a campaign mission the map comes back
                         self.play = None;

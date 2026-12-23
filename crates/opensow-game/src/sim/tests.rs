@@ -3420,3 +3420,24 @@ fn an_advancer_ordered_to_destroy_an_own_building_damages_it_until_it_changes_ha
     assert_eq!(w.unit(id).unwrap().action, None, "the rebuilt building is a new object");
     assert!(w.beams.iter().all(|b| b.target != 0), "beams in flight miss the new object");
 }
+
+#[test]
+fn a_snapshot_keeps_the_anti_air_targets() {
+    let mut w = open_world(20, 20);
+    w.air_targets.insert((false, 3), 7);
+    w.air_targets.insert((true, 3), 9);
+    let snapshot = w.snapshot().unwrap();
+    let mut back = open_world(20, 20);
+    back.restore(&snapshot).expect("the world is restored");
+    assert_eq!(back.air_targets, w.air_targets);
+}
+
+/// Saves written before the fix exist only with an empty `air_targets` object (a filled one could not be written).
+#[test]
+fn an_old_snapshot_with_an_empty_anti_air_map_still_loads() {
+    let mut json: serde_json::Value = serde_json::from_slice(&open_world(20, 20).snapshot().unwrap()).unwrap();
+    let fields = json.as_object_mut().unwrap();
+    fields.remove("aa_targets");
+    fields.insert("air_targets".into(), serde_json::json!({}));
+    open_world(20, 20).restore(&serde_json::to_vec(&json).unwrap()).expect("an old save loads");
+}
