@@ -2,8 +2,8 @@
 //! a LOAD / SAVE button and CANCEL. Notes: docs/saveload.md.
 //!
 //! One class serves both pages (mode byte `[+0x10]`: 1 = load, 0 = save). Rows are slots 0..=9; the file container is the
-//! original's (`savegame_<stem>.data` / `.info`, `opensow_formats::save`), but the `.data` stream only carries the level
-//! (the object records of the real state are not decoded far enough to write), so loading restarts that mission.
+//! original's (`savegame_<stem>.data` / `.info`, `opensow_formats::save`), and the `.data` stream is the original's state stream followed
+//! by OpenSOW's extension ([`state_bytes`], docs/savegame.md).
 
 use crate::assets::{load_backdrop, Assets};
 use crate::ui::{self, Rect};
@@ -165,7 +165,7 @@ pub struct Saved {
     pub level: String,
     /// The campaign the save belongs to (docs/warmonger.md).
     pub edition: Edition,
-    /// The payload for `Play::restore` (empty for a save of the original game or an old one of ours: the level restarts then).
+    /// The payload for `Play::restore` (empty for a level-only file: its load is refused).
     pub snapshot: Vec<u8>,
     /// A skirmish's map, lobby setup, side and difficulty as the game wrote them (JSON of `SkirmishRun`); empty in a mission and in
     /// saves made before it was stored.
@@ -191,7 +191,7 @@ pub fn unpack_payload(p: &[u8]) -> Option<(&[u8], &[u8])> {
 /// `Checksum` tag, where the exe's loader never reads, an OpenSOW extension (`OpenSOW4`: the level's name, the campaign the save
 /// belongs to (docs/warmonger.md) and our world snapshot) so that OpenSOW continues exactly where it left off while the exe-layout
 /// part stays a valid savegame. An empty payload gives the level-only form: the head and the same extension without a snapshot
-/// (the level restarts). Saves of older builds are not read.
+/// (a load of it is refused). Saves of older builds are not read.
 pub fn state_bytes(level: &str, edition: Edition, payload: &[u8]) -> Vec<u8> {
     let number = level.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<u32>().unwrap_or(0);
     let (mut o, ours) = match unpack_payload(payload).filter(|(s, _)| !s.is_empty()) {
@@ -264,7 +264,7 @@ pub fn edition_from_state(data: &[u8]) -> Edition {
     split_state(data).and_then(|(used, ..)| extension(data.get(used..)?)).map_or(Edition::Original, |e| e.1)
 }
 
-/// The payload a state stream gives `Play::restore`: the stream and our snapshot, or empty (the level starts over).
+/// The payload a state stream gives `Play::restore`: the stream and our snapshot, or empty (the load is refused).
 pub fn snapshot_from_state(data: &[u8]) -> Vec<u8> {
     match split_state(data) {
         Some((used, _, true)) => pack_payload(&data[..used], &data.get(used..).and_then(extension).map(|e| e.2).unwrap_or_default()),
@@ -406,8 +406,9 @@ pub struct SaveUi {
     /// 160x120 RGB565: the screenshot taken when the page opened (save) or the selected slot's (load).
     pub thumb: Vec<u16>,
     level: String,
-    /// The running game (`World::snapshot` + camera) a save stores; set by the game when it opens the page.
-    pub snapshot: Vec<u8>,
+    /// The running game a save stores (`Play::snapshot`, set by the game when it opens the page), or why it could not be taken:
+    /// then nothing is written.
+    pub snapshot: Result<Vec<u8>, String>,
     /// The running skirmish's description ([`Saved::skirmish`]); set by the game with `snapshot`.
     pub skirmish: Vec<u8>,
     needs_capture: bool,
@@ -516,7 +517,7 @@ impl SaveUi {
             hover_btn: None,
             thumb: vec![0; save::THUMB_W * save::THUMB_H],
             level: level.to_owned(),
-            snapshot: Vec::new(),
+            snapshot: Ok(Vec::new()),
             skirmish: Vec::new(),
             needs_capture: mode == Mode::Save,
             bg: None,
@@ -662,9 +663,14 @@ impl SaveUi {
             Mode::Save => {
                 self.sounds.push(38);
                 let title = self.slots[row].title.clone();
-                match self.store.write(row, &title, &self.level, &self.snapshot, &self.skirmish, &self.thumb) {
+                let written = self
+                    .snapshot
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|s| self.store.write(row, &title, &self.level, s, &self.skirmish, &self.thumb).map_err(|e| e.to_string()));
+                match written {
                     Ok(()) => Event::Saved,
-                    Err(e) => Event::SaveFailed(e.to_string()),
+                    Err(e) => Event::SaveFailed(e),
                 }
             }
         }
@@ -1006,7 +1012,7 @@ mod tests {
         for edition in [Edition::Original, Edition::Warmonger] {
             let s = state_bytes("M03", edition, &[]);
             assert_eq!((level_from_state(&s).as_deref(), edition_from_state(&s)), (Some("M03"), edition));
-            assert!(snapshot_from_state(&s).is_empty(), "a level-only file restarts the level");
+            assert!(snapshot_from_state(&s).is_empty(), "a level-only file has nothing to restore");
         }
         // a stream without the extension (the original's) and garbage are the base game's
         let head = StateHead {
@@ -1067,6 +1073,18 @@ mod tests {
         assert!(l.slots[AUTOSAVE_SLOT].valid);
         l.select(AUTOSAVE_SLOT);
         assert!(matches!(l.confirm(), Event::Load(_)), "the load page loads it");
+    }
+
+    #[test]
+    fn a_save_without_a_snapshot_is_reported_and_keeps_the_old_one() {
+        let dir = temp("no-snapshot");
+        Store { write: dir.clone(), also: None, edition: Edition::Original }.write(2, "old", "M01", &[], &[], &[]).unwrap();
+        let before = std::fs::read(dir.join(Store::name(2, "data"))).unwrap();
+        let mut u = ui(Mode::Save, &dir);
+        u.snapshot = Err("no room".into());
+        u.select(2);
+        assert_eq!(u.confirm(), Event::SaveFailed("no room".into()));
+        assert_eq!(std::fs::read(dir.join(Store::name(2, "data"))).unwrap(), before);
     }
 
     #[test]

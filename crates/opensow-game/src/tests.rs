@@ -12,7 +12,7 @@ fn save_skirmish(g: &mut Game, dir: &std::path::Path) -> saveui::Store {
     let store = saveui::Store { write: dir.to_path_buf(), also: None, edition: g.assets.game.edition };
     let skirmish = g.skirmish_bytes();
     let p = g.play.as_mut().unwrap();
-    let (level, snapshot) = (p.level.clone(), p.snapshot());
+    let (level, snapshot) = (p.level.clone(), p.snapshot().unwrap());
     store.write(1, "t", &level, &snapshot, &skirmish, &vec![0u16; 160 * 120]).unwrap();
     store
 }
@@ -376,7 +376,7 @@ fn streams_for_the_exe_load_check() {
             }
             let (beams, nukes, corpses, air, bullets) =
                 (p.world.beams.len(), p.world.nukes.len(), p.world.corpses.len(), p.world.aircraft.len(), p.world.bullets.len());
-            let payload = p.snapshot();
+            let payload = p.snapshot().unwrap();
             let stream = saveui::unpack_payload(&payload).unwrap().0.to_vec();
             assert_eq!(State::parse(&stream, 1).unwrap().to_bytes().unwrap(), stream, "{name}");
             std::fs::write(dir.join(format!("{name}_t{ticks}.state")), &stream).unwrap();
@@ -463,7 +463,7 @@ fn bookmarks_and_the_tab_and_h_round_robins_survive_a_save() {
         }
         p.world.units.iter().find(|u| u.selected).map(|u| (u.kind, u.x as i32, u.y as i32))
     };
-    let payload = p.snapshot();
+    let payload = p.snapshot().unwrap();
     let (stream, _) = saveui::unpack_payload(&payload).unwrap();
     let stock = &State::parse(stream, 1).unwrap().stocks[0];
     assert_eq!((stock.get(0x2e4 + 16), stock.get(0x2e8 + 16)), (Some(mark.0 as u32), Some(mark.1 as u32)), "bookmark 3 in the stream");
@@ -493,7 +493,7 @@ fn the_tutorial_script_is_only_in_our_extension() {
             p.world.step();
         }
         assert!(p.world.tutorial.is_some());
-        p.snapshot()
+        p.snapshot().unwrap()
     };
     let (stream, ours) = saveui::unpack_payload(&a).unwrap();
     assert!(!ours.is_empty());
@@ -519,7 +519,7 @@ fn a_saved_game_continues_exactly_where_it_was_saved() {
         for _ in 0..1500 {
             p.world.step();
         }
-        (p.snapshot(), p.world.tick)
+        (p.snapshot().unwrap(), p.world.tick)
     };
     let mut orig = g.play.take().unwrap();
     assert_eq!(b, 1500);
@@ -544,7 +544,7 @@ fn a_saved_game_continues_exactly_where_it_was_saved() {
         orig.world.step();
     }
     // (JSON maps are compared as maps: the HashMaps' key order differs from run to run)
-    let json = |w: &mut sim::World| serde_json::from_slice::<serde_json::Value>(&w.snapshot()).unwrap();
+    let json = |w: &mut sim::World| serde_json::from_slice::<serde_json::Value>(&w.snapshot().unwrap()).unwrap();
     assert!(json(&mut again.world) == json(&mut other.world), "the restored games diverged");
     assert!(json(&mut orig.world) == json(&mut other.world), "the restored game differs from the one that was never saved");
     let fresh_after = {
@@ -553,7 +553,7 @@ fn a_saved_game_continues_exactly_where_it_was_saved() {
         for _ in 0..2100 {
             f.world.step();
         }
-        f.world.snapshot()
+        f.world.snapshot().unwrap()
     };
     // (a fresh game without the move order differs; the restored one has the order's effect)
     assert!(serde_json::from_slice::<serde_json::Value>(&fresh_after).unwrap() != json(&mut orig.world));
@@ -1853,7 +1853,7 @@ fn a_save_slot_remembers_its_campaign_and_loading_it_switches_the_edition() {
     }
     g.set_edition(Edition::Warmonger);
     g.start("M03");
-    let snapshot = g.play.as_mut().unwrap().snapshot();
+    let snapshot = g.play.as_mut().unwrap().snapshot().unwrap();
     let dir = std::env::temp_dir().join(format!("opensow-edition-save-{}", std::process::id()));
     let mut store = saveui::Store { write: dir.clone(), also: None, edition: Edition::Warmonger };
     let thumb = vec![0u16; 160 * 120];
@@ -1908,7 +1908,7 @@ fn a_campaign_mission_won_after_loading_a_save_passes_its_land() {
     assert_eq!(g.progress.states[6], 2);
     g.campaign = true;
     g.start("M06");
-    let snapshot = g.play.as_mut().unwrap().snapshot();
+    let snapshot = g.play.as_mut().unwrap().snapshot().unwrap();
     let dir = std::env::temp_dir().join(format!("opensow-campaign-load-{}", std::process::id()));
     let store = saveui::Store { write: dir.clone(), also: None, edition: g.assets.game.edition };
     store.write(0, "Quick Save", "M06", &snapshot, &[], &vec![0u16; 160 * 120]).unwrap();
@@ -1941,7 +1941,7 @@ fn a_warmonger_mission_won_after_loading_a_save_passes_its_land() {
     g.set_edition(Edition::Warmonger);
     g.progress.states[3] = 2;
     g.start("M03");
-    let snapshot = g.play.as_mut().unwrap().snapshot();
+    let snapshot = g.play.as_mut().unwrap().snapshot().unwrap();
     let dir = std::env::temp_dir().join(format!("opensow-wm-campaign-load-{}", std::process::id()));
     let store = saveui::Store { write: dir.clone(), also: None, edition: Edition::Warmonger };
     store.write(0, "Quick Save", "M03", &snapshot, &[], &vec![0u16; 160 * 120]).unwrap();
@@ -2313,4 +2313,55 @@ fn skirmish_colours_do_not_follow_into_the_campaign() {
     assert_eq!(g.assets.art.team(), [TeamColour::Red, TeamColour::Yellow]);
     g.start("M01");
     assert_eq!(g.assets.art.team(), TeamColour::DEFAULT);
+}
+
+/// Up to 0.4.3 a save made while an anti-air target was held has the camera and an empty world snapshot (issue #39).
+#[test]
+fn a_save_with_an_empty_world_snapshot_loads_from_the_original_stream() {
+    let Some(mut g) = game() else { return };
+    g.start("M05");
+    let p = g.play.as_mut().unwrap();
+    for _ in 0..600 {
+        p.world.step();
+    }
+    p.world.credits[0] += 1234;
+    let credits = p.world.credits[0];
+    let payload = p.snapshot().unwrap();
+    let (stream, ours) = saveui::unpack_payload(&payload).unwrap();
+    let broken = saveui::pack_payload(stream, &ours[..12]);
+    g.start("M05");
+    let p = g.play.as_mut().unwrap();
+    p.restore(&broken).expect("the save is recovered");
+    assert_eq!(p.world.credits[0], credits);
+}
+
+#[test]
+fn an_unreadable_save_is_reported_instead_of_restarting_the_level() {
+    let Some(mut g) = game() else { return };
+    for snapshot in [Vec::new(), saveui::pack_payload(b"junk", b"junkjunkjunkjunk")] {
+        g.start("M05");
+        g.saveui_event(saveui::Event::Load(saveui::Saved { level: "M05".into(), edition: g.assets.game.edition, snapshot, skirmish: Vec::new() }));
+        assert!(g.play.is_none(), "no restarted level is left running (nor autosaved)");
+        assert!(matches!(&g.screen, Some(Screen::Message(m)) if m.contains("cannot be loaded")), "the failure is shown");
+    }
+}
+
+/// The message is closed back into the mission (the Back button of a mission's end messages leaves it).
+#[test]
+fn a_failed_quick_save_is_reported_and_the_mission_goes_on() {
+    let Some(mut g) = game() else { return };
+    g.start("M05");
+    let w = &mut g.play.as_mut().unwrap().world;
+    // more units than the savegame has slots for
+    for _ in 0..1100 {
+        w.add_unit(7, 0, 320, 320);
+    }
+    // fail here, before anything is written to the save folder, should such a game ever become saveable
+    assert!(g.play.as_mut().unwrap().snapshot().is_err());
+    let mut buf = vec![0u32; 640 * 480];
+    g.do_quick_save(&buf, 640, 480);
+    assert!(matches!(&g.screen, Some(Screen::SaveError(m)) if m.starts_with("Cannot save the game.")));
+    g.draw(&mut buf, 640, 480);
+    g.act(Action::Back);
+    assert!(g.screen.is_none() && g.play.is_some(), "back in the mission");
 }
