@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 /// `$OPENSOW_MAPS_DIR`, else `maps` in the port's per-user data folder.
 pub fn dir() -> PathBuf {
-    std::env::var_os("OPENSOW_MAPS_DIR").map(PathBuf::from).unwrap_or_else(|| opensow_formats::launcher::data_dir().join("maps"))
+    crate::dirs::from_env("OPENSOW_MAPS_DIR").unwrap_or_else(|| crate::dirs::data_dir().join("maps"))
 }
 
 /// One file of the folder.

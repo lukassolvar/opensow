@@ -54,7 +54,7 @@ impl Store {
     /// `$OPENSOW_SAVE_DIR`, else the per-user data folder; the install's `Savegame` is read as a fallback.
     pub fn locate(game: &opensow_formats::GameDir) -> Store {
         // `$OPENSOW_SAVE_DIR` itself, else `Savegame` in the launcher's per-user data folder (`%APPDATA%\OpenSOW` on Windows)
-        let write = std::env::var_os("OPENSOW_SAVE_DIR").map(PathBuf::from).unwrap_or_else(|| opensow_formats::launcher::data_dir().join("Savegame"));
+        let write = crate::dirs::from_env("OPENSOW_SAVE_DIR").unwrap_or_else(|| crate::dirs::data_dir().join("Savegame"));
         // the install's own `Savegame` folder only belongs to the base game
         let also = (game.edition == Edition::Original).then(|| game.resolve("Savegame").filter(|p| p.is_dir())).flatten();
         Store { write, also, edition: game.edition }

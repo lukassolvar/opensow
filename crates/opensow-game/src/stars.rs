@@ -36,7 +36,7 @@ impl Stars {
         if cfg!(test) {
             return Stars::default();
         }
-        let text = std::fs::read_to_string(opensow_formats::launcher::data_dir().join(FILE)).unwrap_or_default();
+        let text = std::fs::read_to_string(crate::dirs::data_dir().join(FILE)).unwrap_or_default();
         Stars::parse(&text)
     }
 
@@ -79,7 +79,7 @@ impl Stars {
         if cfg!(test) {
             return;
         }
-        let dir = opensow_formats::launcher::data_dir();
+        let dir = crate::dirs::data_dir();
         if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(FILE), self.to_text())).is_err() {
             eprintln!("could not save the skirmish stars");
         }

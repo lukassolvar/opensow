@@ -563,9 +563,9 @@ fn a_saved_game_continues_exactly_where_it_was_saved() {
 #[test]
 fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
     let Some(mut g) = game() else { return };
-    let dir = std::env::temp_dir().join(format!("opensow-quick-{}", std::process::id()));
+    let dir = crate::dirs::data_dir().join("Savegame");
+    assert_eq!(saveui::Store::locate(&g.assets.game).write, dir, "saves stay in the test's temp folder");
     let _ = std::fs::remove_dir_all(&dir);
-    std::env::set_var("OPENSOW_SAVE_DIR", &dir);
     let (w, h) = (1024, 768);
     g.start("M05");
     g.update(0.0, w, h);
@@ -601,7 +601,6 @@ fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
     let store = saveui::Store::locate(&g.assets.game);
     assert_eq!(store.slot(saveui::AUTOSAVE_SLOT, &saveui::Texts::default()).title, "Autosave");
     assert_eq!(g.play.as_ref().unwrap().autosave_at, 50 + crate::AUTOSAVE_TICKS);
-    std::env::remove_var("OPENSOW_SAVE_DIR");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -609,9 +608,9 @@ fn f5_quick_saves_to_slot_zero_and_shift_f5_loads_it() {
 fn turrets_placed_before_a_quick_save_are_drawn_after_the_quick_load() {
     // a placed turret's scene object lies past the level's own objects; the loaded game starts from a fresh scene without it
     let Some(mut g) = game() else { return };
-    let dir = std::env::temp_dir().join(format!("opensow-quick-turret-{}", std::process::id()));
+    let dir = crate::dirs::data_dir().join("Savegame");
+    assert_eq!(saveui::Store::locate(&g.assets.game).write, dir, "saves stay in the test's temp folder");
     let _ = std::fs::remove_dir_all(&dir);
-    std::env::set_var("OPENSOW_SAVE_DIR", &dir);
     let (w, h) = (1024, 768);
     let mut buf = vec![0u32; w * h];
     g.start("M01");
@@ -647,7 +646,6 @@ fn turrets_placed_before_a_quick_save_are_drawn_after_the_quick_load() {
             );
         }
     }
-    std::env::remove_var("OPENSOW_SAVE_DIR");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

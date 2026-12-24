@@ -6,7 +6,7 @@ use opensow_formats::Edition;
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
-    opensow_formats::launcher::data_dir()
+    crate::dirs::data_dir()
 }
 
 const EDITION_FILE: &str = "edition.txt";

@@ -27,6 +27,7 @@ mod audio;
 mod boot;
 mod custom_maps;
 mod devtools;
+mod dirs;
 mod edition;
 mod game_flow;
 mod game_input;
