@@ -820,7 +820,8 @@ pub struct World {
     pub gun_slot: HashMap<usize, u32>,
     /// The aircraft an anti-air top aims at (`[unit+0x80]`, kept by `0x47b3c0`), by shooter: `(false, unit id)` or
     /// `(true, structure index)` for the anti-air turret.
-    #[serde(default)]
+    // A JSON object cannot have a pair as its key; the new name makes old saves' empty `air_targets` object be skipped.
+    #[serde(default, rename = "aa_targets", with = "pairs")]
     pub air_targets: HashMap<(bool, usize), u32>,
     /// `.po1` muzzle tables of the turret tops, by weapon (109-113); filled by the game from the install, empty in pure tests.
     #[serde(skip)]
@@ -1354,6 +1355,20 @@ fn side_of(o: Owner) -> Option<usize> {
         Owner::Player => Some(0),
         Owner::Enemy => Some(1),
         _ => None,
+    }
+}
+
+/// A map as a list of `(key, value)` pairs.
+mod pairs {
+    use std::collections::HashMap;
+
+    pub fn serialize<S: serde::Serializer>(map: &HashMap<(bool, usize), u32>, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(map)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<(bool, usize), u32>, D::Error> {
+        let list: Vec<((bool, usize), u32)> = serde::Deserialize::deserialize(d)?;
+        Ok(list.into_iter().collect())
     }
 }
 

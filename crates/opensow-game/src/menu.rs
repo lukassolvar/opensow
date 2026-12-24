@@ -40,6 +40,8 @@ pub enum Screen {
     Pause,
     /// Victory / defeat / not-implemented text with a single Back button.
     Message(String),
+    /// A save that was not written; closing it goes on with the mission.
+    SaveError(String),
 }
 
 /// The prototype's own settings and the option values the mission screen needs.
@@ -219,7 +221,7 @@ pub fn layout(screen: &Screen, assets: &mut Assets, levels: &[String], settings:
                 out.push(text_button(wi / 2 - 160, hi / 3 + i as i32 * 70, label, a));
             }
         }
-        Screen::Message(_) => out.push(text_button(wi / 2 - 100, hi / 2 + 60, "Back", Action::Back)),
+        Screen::Message(_) | Screen::SaveError(_) => out.push(text_button(wi / 2 - 100, hi / 2 + 60, "Back", Action::Back)),
     }
     out
 }
@@ -259,7 +261,7 @@ pub fn draw(screen: &Screen, buttons: &[Button], hover: Option<usize>, assets: &
         Screen::Levels => ("Choose a mission", true),
         Screen::Options => ("Prototype settings", true),
         Screen::Pause => ("Paused", true),
-        Screen::Message(_) => ("", true),
+        Screen::Message(_) | Screen::SaveError(_) => ("", true),
     };
     if panel {
         let x0 = (w as f32 * 0.5 - 380.0 * s.max(1.0)) as i32;
@@ -269,7 +271,7 @@ pub fn draw(screen: &Screen, buttons: &[Button], hover: Option<usize>, assets: &
         let sc = 1.4 * s.max(1.0);
         ui::text(buf, w, h, &big, title, w as i32 / 2 - ui::text_width(&big, title, sc) / 2, h as i32 / 8 + 12, sc, white, ink);
     }
-    if let Screen::Message(msg) = screen {
+    if let Screen::Message(msg) | Screen::SaveError(msg) = screen {
         for (i, line) in msg.lines().enumerate() {
             let sc = 1.2;
             ui::text(buf, w, h, &medium, line, w as i32 / 2 - ui::text_width(&medium, line, sc) / 2, h as i32 / 3 + i as i32 * 40, sc, white, ink);

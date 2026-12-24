@@ -285,9 +285,9 @@ impl World {
 
     /// The whole running state as bytes (JSON; the savegame container compresses it). Static tables (`rings`, muzzle tables,
     /// the random table, the occupancy grids) are not stored: `restore` takes them from a freshly built world of the same level.
-    pub fn snapshot(&mut self) -> Vec<u8> {
+    pub fn snapshot(&mut self) -> Result<Vec<u8>, String> {
         self.rng_index = self.game_rng.as_ref().map_or(0, |r| r.index());
-        serde_json::to_vec(self).unwrap_or_default()
+        serde_json::to_vec(self).map_err(|e| e.to_string())
     }
 
     /// Replaces this (freshly built) world's state by a snapshot of the same level; `Err` when the bytes are not one or the map

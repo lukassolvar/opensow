@@ -756,8 +756,15 @@ impl World {
             for (slot, b) in objs {
                 let cell = (b.get(0x4).unwrap_or(0) as i32, b.get(0x8).unwrap_or(0) as i32);
                 let kind = b.get(0x94).unwrap_or(0) as i32;
-                let Some(i) = (0..self.structures.len()).find(|&i| !seen[i] && self.structures[i].cell == cell && self.structures[i].kind_id == kind) else {
-                    continue;
+                let i = match (0..self.structures.len()).find(|&i| !seen[i] && self.structures[i].cell == cell && self.structures[i].kind_id == kind) {
+                    Some(i) => i,
+                    // a turret placed during the game is not one of the level's structures
+                    None if (25..=29).contains(&kind) => {
+                        self.add_structure(Structure::turret((kind - 24) as u8, Owner::Neutral, cell));
+                        seen.push(false);
+                        self.structures.len() - 1
+                    }
+                    None => continue,
                 };
                 seen[i] = true;
                 if tables[owner].len() <= *slot {
@@ -765,6 +772,14 @@ impl World {
                 }
                 tables[owner][*slot] = Some(i);
                 let s = &mut self.structures[i];
+                // the owner is the table the record is in: captures change it
+                if side(s.owner) != owner {
+                    s.owner = match owner {
+                        0 => Owner::Player,
+                        1 => Owner::Enemy,
+                        _ => Owner::Neutral,
+                    };
+                }
                 s.hp = b.get(0x74).unwrap_or(0) as i32;
                 s.max_hp = b.get(0x70).unwrap_or(0) as i32;
                 s.heal = b.get(0x6c).unwrap_or(0) as i32;
@@ -1499,6 +1514,30 @@ mod tests {
                 assert_eq!(get(Part::Chassis, 0x18), p.speed as u32, "speed of {kind}");
             }
         }
+    }
+
+    #[test]
+    fn captured_buildings_and_placed_turrets_survive_a_stream_load() {
+        // the level has a neutral factory; the player captured it and built a turret
+        let level = || {
+            let mut w = world();
+            w.add_structure(structure(ObjectKind::Headquarters, 100, Owner::Player, (4, 4)));
+            w.add_structure(structure(ObjectKind::LightFactory, 101, Owner::Neutral, (8, 8)));
+            w
+        };
+        let mut w = level();
+        w.structures[1].owner = Owner::Player;
+        w.slot_free(2, 1);
+        w.slot_alloc(0, 1);
+        w.add_structure(structure(ObjectKind::Turret(2), 26, Owner::Player, (12, 12)));
+        let bytes = w.to_state(1, &PassedLevels::initial(), (0, 0)).to_bytes().unwrap();
+        let mut back = level();
+        back.apply_state(&State::parse(&bytes, 1).unwrap()).unwrap();
+        assert_eq!(back.structures[1].owner, Owner::Player, "the captured factory stays captured");
+        let t = back.structures.iter().find(|s| s.cell == (12, 12) && s.alive()).expect("the placed turret is there");
+        assert_eq!((t.kind, t.kind_id, t.owner), (ObjectKind::Turret(2), 26, Owner::Player));
+        assert!(t.aim.is_some() && back.is_blocked(12, 12), "it can aim and blocks its cell");
+        assert!(back.to_state(1, &PassedLevels::initial(), (0, 0)).to_bytes().unwrap() == bytes);
     }
 
     #[test]
