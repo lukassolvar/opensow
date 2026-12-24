@@ -579,6 +579,15 @@ impl Tx {
                     "請拖入遊戲資料夾，而不是檔案。",
                 ])
                 .to_string(),
+            Message::NoFolderDialog => self
+                .pick([
+                    "No folder dialog could be opened. Install zenity or kdialog.",
+                    "Nepodarilo sa otvoriť výber priečinka. Nainštalujte zenity alebo kdialog.",
+                    "Nepodařilo se otevřít výběr složky. Nainstalujte zenity nebo kdialog.",
+                    "无法打开文件夹选择窗口。请安装 zenity 或 kdialog。",
+                    "無法開啟資料夾選擇視窗。請安裝 zenity 或 kdialog。",
+                ])
+                .to_string(),
             Message::GameMissing(path) => match self.0 {
                 1 => format!("{path} sa nenašiel; zostavte ho príkazom cargo build --release -p opensow-game"),
                 2 => format!("{path} nenalezen; sestavte ho příkazem cargo build --release -p opensow-game"),
@@ -665,6 +674,7 @@ impl Tx {
             Message::SettingsReset,
             Message::SaveFailed("e".into()),
             Message::DropFolder,
+            Message::NoFolderDialog,
             Message::GameMissing("p".into()),
         ] {
             v.push(self.message(&m));
@@ -711,6 +721,8 @@ pub enum Message {
     SettingsReset,
     SaveFailed(String),
     DropFolder,
+    /// Linux: neither zenity nor kdialog could show the folder dialog.
+    NoFolderDialog,
     GameMissing(String),
     /// Text from elsewhere (the system's error, `--message`).
     Raw(String),
