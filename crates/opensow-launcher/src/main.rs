@@ -28,7 +28,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::window::{Window, WindowId};
 
 enum UserEvent {
-    Picked(Slot, Option<PathBuf>),
+    Picked(Slot, Picked),
     /// The answer of the release check (failures show only on the Settings page).
     Checked(Result<Release, Fail>),
     /// Bytes of the update downloaded so far.
@@ -48,19 +48,45 @@ struct Launcher {
     next_frame: Instant,
 }
 
+/// The chosen folder, `None` after Cancel, or why no dialog came up.
+type Picked = Result<Option<PathBuf>, text::Message>;
+
 /// Ask the system for a folder (blocking; runs on its own thread).
-fn pick_folder(title: &str) -> Option<PathBuf> {
+fn pick_folder(title: &str) -> Picked {
     use std::process::Command;
-    let out = if cfg!(target_os = "macos") {
-        Command::new("osascript").args(["-e", &format!("POSIX path of (choose folder with prompt \"{title}\")")]).output()
+    if cfg!(target_os = "macos") {
+        let mut cmd = Command::new("osascript");
+        cmd.args(["-e", &format!("POSIX path of (choose folder with prompt \"{title}\")")]);
+        Ok(cmd.output().ok().and_then(|o| chosen(&o)))
     } else if cfg!(windows) {
-        windows_folder_dialog(title).output()
+        Ok(windows_folder_dialog(title).output().ok().and_then(|o| chosen(&o)))
     } else {
-        Command::new("zenity").args(["--file-selection", "--directory", &format!("--title={title}")]).output()
+        let mut zenity = Command::new("zenity");
+        zenity.args(["--file-selection", "--directory", &format!("--title={title}")]);
+        let mut kdialog = Command::new("kdialog");
+        kdialog.args(["--title", title, "--getexistingdirectory"]);
+        first_dialog([zenity, kdialog])
     }
-    .ok()?;
+}
+
+/// The folder a finished dialog printed.
+fn chosen(out: &std::process::Output) -> Option<PathBuf> {
     let s = String::from_utf8_lossy(&out.stdout).trim_start_matches('\u{feff}').trim().to_owned();
     (out.status.success() && !s.is_empty()).then(|| PathBuf::from(s))
+}
+
+/// Linux: the answer of the first of `dialogs` that runs. Exit status 1 is Cancel in zenity and kdialog; a missing program or
+/// any other status means that one does not work here.
+fn first_dialog(dialogs: impl IntoIterator<Item = std::process::Command>) -> Picked {
+    for mut dialog in dialogs {
+        let name = dialog.get_program().to_string_lossy().into_owned();
+        match dialog.output() {
+            Ok(o) if matches!(o.status.code(), Some(0 | 1)) => return Ok(chosen(&o)),
+            Ok(o) => eprintln!("{name}: {} {}", o.status, String::from_utf8_lossy(&o.stderr).trim()),
+            Err(e) => eprintln!("{name}: {e}"),
+        }
+    }
+    Err(text::Message::NoFolderDialog)
 }
 
 /// PowerShell's folder dialog on Windows, built so that it works for every user:
@@ -295,12 +321,14 @@ impl ApplicationHandler<UserEvent> for Launcher {
 
     fn user_event(&mut self, _: &ActiveEventLoop, ev: UserEvent) {
         match ev {
-            UserEvent::Picked(slot, dir) => {
-                if let Some(d) = dir {
+            UserEvent::Picked(slot, picked) => match picked {
+                Ok(Some(d)) => {
                     self.app.offer_dir(d, Some(slot));
                     self.save();
                 }
-            }
+                Ok(None) => {}
+                Err(m) => self.app.message = m,
+            },
             UserEvent::Checked(r) => {
                 // the home page's card changes to the new release's notes: fade
                 if matches!(r, Ok(ref r) if r.is_newer()) {
@@ -556,4 +584,37 @@ fn main() {
         l.check_update();
     }
     el.run_app(&mut l).expect("run");
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn sh(script: &str) -> Command {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]);
+        c
+    }
+
+    #[test]
+    fn a_folder_dialog_that_fails_falls_back_to_the_next() {
+        // not installed, zenity's "unexpected error" status, killed by a signal
+        for broken in [Command::new("opensow-no-such-dialog"), sh("exit 255"), sh("kill $$")] {
+            assert_eq!(first_dialog([broken, sh("echo /games/sow")]), Ok(Some(PathBuf::from("/games/sow"))));
+        }
+    }
+
+    #[test]
+    fn cancel_does_not_open_a_second_dialog() {
+        for cancelled in [sh("exit 1"), sh("true")] {
+            assert_eq!(first_dialog([cancelled, sh("echo /games/sow")]), Ok(None));
+        }
+    }
+
+    #[test]
+    fn no_working_folder_dialog_is_reported() {
+        let none = [Command::new("opensow-no-such-dialog"), sh("exit 127")];
+        assert_eq!(first_dialog(none), Err(text::Message::NoFolderDialog));
+    }
 }
